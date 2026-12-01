@@ -4,9 +4,13 @@ const { randomUUID } = require("node:crypto");
 const { WebSocket, WebSocketServer } = require("ws");
 const PORT = Number(process.env.PORT || 10000);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
-const validUnits = new Set(["sprout","guard","archer","healer","runner","mushroom","crab","owl","dragon"]);
+const validUnits = new Set(["sprout","guard","archer","healer","runner","mushroom","crab","owl","dragon","sea_turtle","dolphin","octopus","angler","seahorse","shark","seal","whale","jelly","fire_fox","lava_boar","ash_eagle","cinder_wolf","rock_lizard","magma_salamander","ember_bat","flame_dragon","volcanic_crab"]);
 const MAX_MESSAGES_PER_10_SECONDS = 30;
 const MAX_SUMMONS_PER_PLAYER = 120;
+function cleanProfile(profile={}) {
+  const level=value=>Math.max(1,Math.min(10,Math.floor(Number(value)||1)));
+  return {castleLevel:level(profile.castleLevel),capacityLevel:level(profile.capacityLevel),efficiencyLevel:level(profile.efficiencyLevel)};
+}
 const server = http.createServer((req,res) => {
   if (req.url === "/" || req.url === "/healthz") {
     res.writeHead(200,{"content-type":"application/json; charset=utf-8"});
@@ -29,7 +33,7 @@ function tryPair() {
   waiting=waiting.filter(client=>client.ws.readyState===WebSocket.OPEN && !client.matchId);
   while(waiting.length>=2) {
     const players=[waiting.shift(),waiting.shift()];
-    const match={id:randomUUID(),players,ready:new Set(),summonCounts:new Map(players.map(p=>[p.id,0]))};
+    const match={id:randomUUID(),players,ready:new Set(),profiles:[null,null],summonCounts:new Map(players.map(p=>[p.id,0]))};
     players.forEach(p=>{p.matchId=match.id;});
     matches.set(match.id,match);
     players.forEach((p,playerIndex)=>send(p,{type:"match_found",matchId:match.id,playerIndex}));
@@ -52,8 +56,9 @@ function onMessage(client,raw) {
     case "ready":{
       const match=matches.get(client.matchId);
       if(!match){send(client,{type:"error",code:"not_in_match",message:"対戦相手が見つかっていません。"});break;}
+      const playerIndex=match.players.indexOf(client);match.profiles[playerIndex]=cleanProfile(message.profile||{});
       match.ready.add(client.id);sendMatch(match,{type:"ready_update",readyCount:match.ready.size,playerCount:match.players.length});
-      if(match.ready.size===match.players.length)sendMatch(match,{type:"start",matchId:match.id});
+      if(match.ready.size===match.players.length)sendMatch(match,{type:"start",matchId:match.id,profiles:match.profiles});
       break;
     }
     case "summon":{
@@ -62,7 +67,8 @@ function onMessage(client,raw) {
       const count=match.summonCounts.get(client.id)||0;
       if(count>=MAX_SUMMONS_PER_PLAYER){send(client,{type:"error",code:"summon_limit",message:"この対戦での召喚上限です。"});break;}
       match.summonCounts.set(client.id,count+1);
-      sendMatch(match,{type:"summon",playerIndex:match.players.indexOf(client),unitId:message.unitId});break;
+      const level=Math.max(1,Math.min(999,Math.floor(Number(message.level)||1)));
+      sendMatch(match,{type:"summon",playerIndex:match.players.indexOf(client),unitId:message.unitId,level});break;
     }
     case "concede":{
       const match=matches.get(client.matchId);if(!match)break;
