@@ -5,7 +5,8 @@ const { WebSocket, WebSocketServer } = require("ws");
 const PORT = Number(process.env.PORT || 10000);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
 const validUnits = new Set(["sprout","guard","archer","healer","runner","mushroom","crab","owl","dragon","sea_turtle","dolphin","octopus","angler","seahorse","shark","seal","whale","jelly","fire_fox","lava_boar","ash_eagle","cinder_wolf","rock_lizard","magma_salamander","ember_bat","flame_dragon","volcanic_crab"]);
-const MAX_MESSAGES_PER_10_SECONDS = 30;
+const MAX_MESSAGES_PER_10_SECONDS = 120;
+const RECONNECT_GRACE_MS = 25000;
 const MAX_SUMMONS_PER_PLAYER = 120;
 function cleanProfile(profile={}) {
   const level=value=>Math.max(1,Math.min(10,Math.floor(Number(value)||1)));
@@ -26,8 +27,23 @@ function removeFromQueue(client) { waiting=waiting.filter(item=>item!==client); 
 function finishMatch(match,message) {
   if (!match || !matches.has(match.id)) return;
   sendMatch(match,message);
-  match.players.forEach(client=>{client.matchId=null;});
+  match.players.forEach(client=>{if(client.reconnectTimer)clearTimeout(client.reconnectTimer);client.matchId=null;client.disconnected=false;});
   matches.delete(match.id);
+}
+function resumeMatch(client,sessionId) {
+  if(typeof sessionId!=="string" || sessionId.length<16 || sessionId.length>128)return false;
+  for(const match of matches.values()) {
+    const playerIndex=match.players.findIndex(player=>player.disconnected && player.sessionId===sessionId);
+    if(playerIndex<0)continue;
+    const previous=match.players[playerIndex],opponent=match.players[1-playerIndex];
+    if(previous.reconnectTimer)clearTimeout(previous.reconnectTimer);
+    match.players[playerIndex]=client;client.matchId=match.id;client.sessionId=sessionId;
+    match.summonCounts.set(client.id,match.summonCounts.get(previous.id)||0);
+    send(client,{type:"resumed",matchId:match.id,playerIndex});
+    send(opponent,{type:"opponent_reconnected"});
+    return true;
+  }
+  return false;
 }
 function tryPair() {
   waiting=waiting.filter(client=>client.ws.readyState===WebSocket.OPEN && !client.matchId);
@@ -52,7 +68,8 @@ function onMessage(client,raw) {
   if(!message || typeof message.type!=="string"){send(client,{type:"error",code:"invalid_message",message:"メッセージ形式が違います。"});return;}
   switch(message.type){
     case "ping": send(client,{type:"pong"});break;
-    case "join_queue": queue(client);break;
+    case "join_queue": {if(typeof message.sessionId==="string")client.sessionId=message.sessionId;queue(client);break;}
+    case "resume": {if(!resumeMatch(client,message.sessionId))send(client,{type:"error",code:"resume_failed",message:"Match could not be resumed"});break;}
     case "cancel_queue": removeFromQueue(client);send(client,{type:"queue_cancelled"});break;
     case "ready":{
       const match=matches.get(client.matchId);
@@ -89,13 +106,13 @@ server.on("upgrade",(req,socket,head)=>{
   wss.handleUpgrade(req,socket,head,ws=>wss.emit("connection",ws,req));
 });
 wss.on("connection",ws=>{
-  const client={id:randomUUID(),ws,matchId:null,windowStarted:Date.now(),messageCount:0,isAlive:true};
+  const client={id:randomUUID(),ws,matchId:null,sessionId:null,disconnected:false,reconnectTimer:null,windowStarted:Date.now(),messageCount:0,isAlive:true};
   ws.on("pong",()=>{client.isAlive=true;});
   ws.on("message",raw=>onMessage(client,raw));
   ws.on("close",()=>{
     removeFromQueue(client);
     const match=matches.get(client.matchId);
-    if(match){const opponent=match.players.find(p=>p!==client);finishMatch(match,{type:"opponent_disconnected"});if(opponent)send(opponent,{type:"game_over",reason:"opponent_disconnected"});}
+    if(match){const playerIndex=match.players.indexOf(client),opponent=match.players.find(p=>p!==client);if(playerIndex<0)return;client.disconnected=true;send(opponent,{type:"opponent_reconnecting"});client.reconnectTimer=setTimeout(()=>{if(matches.get(match.id)===match&&match.players[playerIndex]===client)finishMatch(match,{type:"opponent_disconnected",winnerIndex:1-playerIndex});},RECONNECT_GRACE_MS);}
   });
   ws.on("error",()=>{});
   send(client,{type:"connected"});
