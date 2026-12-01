@@ -4,7 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { WebSocket, WebSocketServer } = require("ws");
 const PORT = Number(process.env.PORT || 10000);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
-const validUnits = new Set(["sprout","guard","archer","healer","runner","mushroom","crab","owl","dragon","sea_turtle","dolphin","octopus","angler","seahorse","shark","seal","whale","jelly","fire_fox","lava_boar","ash_eagle","cinder_wolf","rock_lizard","magma_salamander","ember_bat","flame_dragon","volcanic_crab"]);
+const validUnits = new Set(["sprout","guard","archer","healer","runner","mushroom","crab","owl","dragon","sea_turtle","dolphin","octopus","angler","seahorse","shark","seal","whale","jelly","fire_fox","lava_boar","ash_eagle","cinder_wolf","rock_lizard","magma_salamander","ember_bat","flame_dragon","volcanic_crab","ikenichicken","sniper_panda","snake_queen"]);
 const MAX_MESSAGES_PER_10_SECONDS = 120;
 const RECONNECT_GRACE_MS = 25000;
 const MAX_SUMMONS_PER_PLAYER = 120;
