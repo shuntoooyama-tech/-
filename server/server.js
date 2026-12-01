@@ -62,6 +62,10 @@ function onMessage(client,raw) {
       if(match.ready.size===match.players.length)sendMatch(match,{type:"start",matchId:match.id,profiles:match.profiles});
       break;
     }
+    case "battle_upgrade":{
+      const match=matches.get(client.matchId);if(!match||!(message.upgrade==="capacity"||message.upgrade==="efficiency")){send(client,{type:"error",code:"invalid_upgrade",message:"強化操作が無効です。"});break;}
+      sendMatch(match,{type:"battle_upgrade",playerIndex:match.players.indexOf(client),upgrade:message.upgrade});break;
+    }
     case "summon":{
       const match=matches.get(client.matchId);
       if(!match || !validUnits.has(message.unitId)){send(client,{type:"error",code:"invalid_summon",message:"このキャラクターは使えません。"});break;}
