@@ -51,6 +51,7 @@ function onMessage(client,raw) {
   let message;try{message=JSON.parse(raw.toString());}catch{send(client,{type:"error",code:"invalid_json",message:"メッセージを読み取れません。"});return;}
   if(!message || typeof message.type!=="string"){send(client,{type:"error",code:"invalid_message",message:"メッセージ形式が違います。"});return;}
   switch(message.type){
+    case "ping": send(client,{type:"pong"});break;
     case "join_queue": queue(client);break;
     case "cancel_queue": removeFromQueue(client);send(client,{type:"queue_cancelled"});break;
     case "ready":{
